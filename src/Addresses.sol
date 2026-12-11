@@ -21,4 +21,17 @@ library BaseAddresses {
     address internal constant CBBTC_USD = 0x07DA0E54543a844a80ABE69c8A12F22B3aA59f9D;
     address internal constant WETH = 0x4200000000000000000000000000000000000006;
     address internal constant ETH_USD = 0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70;
+
+    address internal constant BRZ = 0xE9185Ee218cae427aF7B9764A011bb89FeA761B4;
+    address internal constant TESOURO_BRZ_POOL = 0x09bF787B9AB2D52D7836272A41e9809481795AB0;
+    address internal constant CURVE_ROUTER = 0x4f37A9d177470499A2dD084621020b023fcffc1F;
+    address internal constant UNI_ROUTER = 0x6fF5693b99212Da76ad316178A184AB56D299b43;
+    address internal constant UNI_POSITION_MANAGER = 0x7C5f5A4bBd8fD63184577525326123B519429bDc;
+
+    address internal constant YEARN_SMS = 0x01fE3347316b2223961B20689C65eaeA71348e93;
+    address internal constant YEARN_KEEPER = 0x46679Ba8ce6473a9E0867c52b5A50ff97579740E;
+    address internal constant YEARN_ACCOUNTANT = 0x1f399808fE52d0E960CAB84b6b54d5707ab27c8a;
+    address internal constant YEARN_CHAD = 0xbfAABa9F56A39B814281D68d2Ad949e88D06b02E;
+    address internal constant YEARN_SAM = 0xFEaE2F855250c36A77b8C68dB07C4dD9711fE36F;
+    address internal constant CENTRAL_APR_ORACLE = 0x1981AD9F44F2EA9aDd2dC4AD7D075c102C70aF92;
 }
