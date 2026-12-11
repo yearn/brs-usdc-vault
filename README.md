@@ -174,11 +174,11 @@ Limits measured on 2026-12-11:
 - BRS to BRZ fills 7.5k BRS and reverts at 10k. BRZ to BRS fills 2.5k and reverts at 5k. Withdrawals don't apply
   `maxAmountToSwap`, so the BRZ to BRS leg caps each exit: at 5x, one withdrawal frees about 500 BRS of equity.
 - `maxAmountToSwap` (2.5k BRS) caps the swap in every tend, levering included. A 2k BRS deposit reaches only 1.25x
-  on its first tend, and a 3k deposit swaps 2.5k without borrowing. Reaching 5x takes several tends, at most one every
-  2 hours (`minTendInterval`).
+  on its first tend, and a 3k deposit swaps 2.5k without borrowing. Reaching 5x takes several tends. yHaaS tends at
+  most once every 2 hours (`minTendInterval` in `tendTrigger`); the keeper can call `tend()` sooner by hand.
 - The Curve pool prices TESOURO about 0.85% above the oracle. Levering 500 BRS and exiting a day later returned
   485.8 BRS in the fork test: about 2.8% of equity lost to swaps.
-- That swap loss shows up as a loss at the first report and trips the 0.1% health check. Management turns the
+- That swap loss shows up at the first report (14.1 BRS on the 500 BRS fork run) and trips the 0.1% health check. Management turns the
   check off for that report with `setDoHealthCheck(false)`.
 
 ## Usage
