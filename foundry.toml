@@ -15,4 +15,8 @@ remappings = [
     "@tokenized-strategy/=lib/tokenized-looper/lib/tokenized-strategy/src/",
     "@periphery/=lib/tokenized-looper/lib/tokenized-strategy-periphery/src/",
     "tokenized-looper/=lib/tokenized-looper/src/",
+    "morpho-v2-lender/=lib/tokenized-morpho-vaultv2-lender/src/",
+    "lib/tokenized-morpho-vaultv2-lender/:@openzeppelin/=lib/tokenized-morpho-vaultv2-lender/lib/openzeppelin-contracts/",
+    "lib/tokenized-morpho-vaultv2-lender/:@tokenized-strategy/=lib/tokenized-morpho-vaultv2-lender/lib/tokenized-strategy/src/",
+    "lib/tokenized-morpho-vaultv2-lender/:@periphery/=lib/tokenized-morpho-vaultv2-lender/lib/tokenized-strategy-periphery/src/",
 ]

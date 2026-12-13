@@ -6,26 +6,30 @@ Lending markets and vaults for **BRS**, the Brazilian real stablecoin issued by 
 One Foundry script deploys the whole stack:
 
 - four Morpho lending markets where users borrow BRS against TESOURO, USDC, cbBTC or WETH
-- **Yearn Degen BRS** (`ymvDegen-BRS`), a Yearn-curated Morpho vault that lends BRS into those markets
-- **yvBRS**, a Yearn V3 vault that deposits into the Morpho vault
+- **Yearn Brazil Savings** (`yBRSave`), a Yearn-curated Morpho Vault V2 that lends BRS into those markets
+- a `MorphoVaultV2Lender` strategy ([tapired/tokenized-morpho-vaultv2-lender](https://github.com/tapired/tokenized-morpho-vaultv2-lender)
+  at `b2af975`, the version Yearn runs in production) that deposits into the Morpho vault
+- **yvBRS**, a Yearn V3 vault whose only strategy is that lender
 
-The repo deploys no custom contracts. The script creates everything through Morpho and Yearn contracts already live
-on Base.
+yvBRS cannot hold a Morpho Vault V2 directly: V2 returns 0 from `maxDeposit` and `maxWithdraw`, which a Yearn V3
+vault reads to size its moves. The lender computes real limits from the V2 caps and market liquidity instead.
 
 ## How it works
 
-BRS holders deposit into yvBRS. yvBRS forwards every deposit to the Morpho vault, which spreads it across the four
-markets. Borrowers post collateral, borrow BRS and pay interest. That interest raises the Morpho vault's share
-price, and yvBRS books it as profit at each report.
+BRS holders deposit into yvBRS. yvBRS forwards deposits to the lender, which deposits into the Morpho vault. The
+Morpho vault supplies new deposits to the TESOURO market (its liquidity market); Yearn's allocators move funds to the
+other markets. Borrowers post collateral, borrow BRS and pay interest. That interest raises the Morpho vault's share
+price, and the lender and yvBRS book it as profit at each report.
 
 ```mermaid
 flowchart TD
     D["BRS holder"] -->|"deposit BRS"| YV["yvBRS<br/>Yearn V3 vault<br/>deposit limit 500k BRS"]
-    YV -->|"auto-allocate"| MV["Yearn Degen BRS<br/>Morpho vault (MetaMorpho V1.1)"]
-    MV -->|"supply, cap 250k"| M1["TESOURO / BRS<br/>LLTV 86%"]
-    MV -->|"supply, cap 250k"| M2["USDC / BRS<br/>LLTV 86%"]
-    MV -->|"supply, cap 250k"| M3["cbBTC / BRS<br/>LLTV 77%"]
-    MV -->|"supply, cap 250k"| M4["WETH / BRS<br/>LLTV 77%"]
+    YV -->|"auto-allocate"| L["MorphoVaultV2Lender<br/>Yearn tokenized strategy"]
+    L -->|"deposit"| MV["Yearn Brazil Savings<br/>Morpho Vault V2"]
+    MV -->|"liquidity market, cap 250k"| M1["TESOURO / BRS<br/>LLTV 86%"]
+    MV -->|"allocator, cap 250k"| M2["USDC / BRS<br/>LLTV 86%"]
+    MV -->|"allocator, cap 250k"| M3["cbBTC / BRS<br/>LLTV 77%"]
+    MV -->|"allocator, cap 250k"| M4["WETH / BRS<br/>LLTV 77%"]
     B["Borrowers"] -->|"post collateral,<br/>borrow BRS, pay interest"| M1
     B --> M2
     B --> M3
@@ -39,16 +43,22 @@ sequenceDiagram
     participant B as Borrower
     participant M as Morpho market
     participant MV as Morpho vault
+    participant L as Lender
     participant YV as yvBRS
     participant K as Keeper
     B->>M: pays interest on BRS borrowed
-    M->>MV: supply position grows, share price rises
-    K->>YV: process_report(Morpho vault)
+    M->>MV: supply position grows, share price rises (capped at 100% APR by maxRate)
+    K->>L: report()
+    K->>YV: process_report(lender)
     YV->>YV: books gain, unlocks it over 7 days
 ```
 
 The interest rate follows Morpho's AdaptiveCurveIRM. It targets 90% utilization and drifts down while markets sit
 below that, so lenders earn little until borrowers arrive.
+
+The lender only takes what fits under the TESOURO market's remaining cap, and only withdraws what the Morpho vault
+can pay from idle BRS plus that market's free liquidity. Anything above stays idle in yvBRS until an allocator moves
+funds.
 
 ## Markets
 
@@ -91,43 +101,61 @@ sequenceDiagram
     participant D as Deployer
     participant OF as Oracle factory
     participant MB as Morpho Blue
-    participant MF as MetaMorpho factory
-    participant MV as Morpho vault
-    participant VF as Yearn vault factory
+    participant VF2 as VaultV2Factory
+    participant MV as Morpho Vault V2
+    participant AD as Market adapter
+    participant L as Lender
+    participant YF as Yearn vault factory
     participant YV as yvBRS
     loop each of 4 markets
         D->>OF: createMorphoChainlinkOracleV2
         D->>MB: createMarket
         D->>MB: supply 1 BRS to 0x...dEaD
     end
-    D->>MF: createMetaMorpho (owner = deployer, timelock 0)
-    loop each of 4 markets
-        D->>MV: submitCap(250k) + acceptCap
-    end
-    D->>MV: setSupplyQueue
-    D->>MV: deposit 1 BRS to 0x...dEaD
-    D->>MV: setCurator, submitGuardian
-    D->>MV: submitTimelock(3 days)
-    D->>MV: transferOwnership(OWNER)
-    D->>VF: deploy_new_vault (role manager = deployer, 7-day unlock)
-    D->>YV: set_role, add_strategy, max debt
-    D->>YV: deposit limit 500k, auto-allocate on
+    D->>VF2: createVaultV2 (owner = deployer)
+    D->>MV: setName, setSymbol, setCurator(deployer)
+    D->>AD: create from MorphoMarketV1AdapterV2Factory, burnShares timelock 3 days
+    D->>MV: adapter registry = Morpho registry, addAdapter
+    D->>MV: allocators = Yearn's three V2 allocators
+    D->>MV: caps 1M on the adapter, 250k per collateral and per market, relative caps 100%
+    D->>MV: liquidity market = TESOURO, maxRate 100% APR
+    D->>MV: mint 1e18 shares (1 BRS) to 0x...dEaD
+    D->>MV: abdicate the three share/asset gates and setAdapterRegistry
+    D->>MV: timelocks: 3 days + 100 s on adapter and cap increases, 7 days + 8 s on governance
+    D->>MV: sentinel = GUARDIAN, curator = CURATOR, owner = OWNER
+    D->>L: deploy MorphoVaultV2Lender, keeper, fees, emergency admin
+    D->>YF: deploy_new_vault (3.1.0, role manager = deployer, 7-day unlock)
+    D->>YV: set_role, add_strategy(lender), max debt, deposit limit 500k, auto-allocate on
+    D->>YV: transfer_role_manager(Yearn Role Manager)
+    D->>L: allow yvBRS, setPendingManagement(SMS)
 ```
 
-The vault starts with a zero timelock so the script can accept caps in the same transaction batch. It raises the
-timelock to 3 days before it offers ownership to `OWNER`. Each market and the vault start with 1 BRS owned by a
-burn address, so their share prices never start from an empty pool.
+Every curator change in a Morpho Vault V2 is a submit followed by an execute. The script runs both in the same
+batch while the timelocks are still zero, then raises the timelocks last. The setup matches the listing checks in
+Morpho's Curator app and Yearn's existing Base V2 vault (Yearn OG USDC V2): Morpho adapter registry locked, gates
+abdicated, governance timelocks of at least 7 days, configuration timelocks of at least 3 days, and dead deposits in
+the vault and every market.
 
 ### Roles after deployment
 
 | Contract | Role | Holder |
 |---|---|---|
-| Morpho vault | owner | deployer, until `OWNER` calls `acceptOwnership()` |
+| Morpho vault | owner | `OWNER` (set directly; V2 has no two-step transfer) |
 | Morpho vault | curator | `CURATOR` |
-| Morpho vault | guardian | `GUARDIAN` |
-| Morpho vault | timelock, fee | 3 days, 0% |
-| yvBRS | role manager | deployer |
+| Morpho vault | sentinel | `GUARDIAN` |
+| Morpho vault | allocators | `0x50B7...a8fA`, `0x75a1...780D`, `0xfFb8...0862` (Yearn's V2 allocators) |
+| Morpho vault | fees | 0% performance, 0% management |
+| Lender | management | deployer, until SMS calls `acceptManagement()` |
+| Lender | keeper, emergency admin, fee recipient | Yearn keeper, SAM, Yearn accountant (fee 0%) |
+| yvBRS | role manager | deployer, until Yearn's Role Manager accepts through `addNewVault` |
 | yvBRS | add strategy, reporting, debt, max debt, deposit limit | deployer |
+
+### Migrating the live deployment
+
+The first live deploy used a MetaMorpho V1.1 vault (`Yearn Degen BRS`, `0x76aF...0FCf`), which Morpho's interface
+no longer lists. `script/MigrateToVaultV2.s.sol` deploys the V2 vault and lender on the existing markets, revokes the
+V1 vault from yvBRS (`0x7787...DA8d`) and adds the lender. yvBRS held nothing, so no funds move. The V1 vault keeps
+its 1 BRS seed and is not used.
 
 ## TESOURO looper
 
@@ -190,19 +218,23 @@ forge build
 forge test
 ```
 
-The tests fork Base at the latest block. They read `BASE_RPC_URL` and fall back to `https://mainnet.base.org`.
+The deploy tests fork Base at block 69,493,800, just before the live deploy, so the deploy script does not collide
+with the contracts it already created. The migration test forks the latest block. They read `BASE_RPC_URL` (which
+must serve historical state) and fall back to `https://mainnet.base.org`.
 
-To deploy, fund the deployer with 5 BRS (four market seeds and one vault seed) plus gas, then run:
+To deploy, fund the deployer with 5 BRS (four market seeds and one vault seed) plus gas. Copy `.env.example` to
+`.env` and set `ETH_KEYSTORE_ACCOUNT` to a `cast wallet` keystore name. Forge loads `.env` on its own. Contracts
+verify on Sourcify, which needs no API key (Etherscan's free tier doesn't cover Base). Then run:
 
 ```shell
-OWNER=0x... CURATOR=0x... GUARDIAN=0x... \
-forge script script/Deploy.s.sol --rpc-url $BASE_RPC_URL --account <keystore> --broadcast
+source .env
+forge script script/Deploy.s.sol --rpc-url $BASE_RPC_URL --broadcast --verify --verifier sourcify
 ```
 
-Then deploy the looper with the TESOURO/BRS market id the first script logs:
+Put the TESOURO/BRS market id the script logs (first `logBytes32` line) in `MARKET_ID`, then deploy the looper:
 
 ```shell
-MARKET_ID=0x... forge script script/DeployLooper.s.sol --rpc-url $BASE_RPC_URL --account <keystore> --broadcast
+forge script script/DeployLooper.s.sol --rpc-url $BASE_RPC_URL --broadcast --verify --verifier sourcify
 ```
 
 Yearn's Base Morpho roles, read from the Yearn OG USDC vault (`0xef417a2512C5a41f69AE4e021648b69a7CdE5D03`), are
@@ -215,20 +247,27 @@ guardian `0xbfAABa9F56A39B814281D68d2Ad949e88D06b02E`. The tests use these addre
 
 | Test | Proves |
 |---|---|
-| `test_vaultRoles` | pending owner, curator, guardian and the 3-day timelock are set |
+| `test_morphoVaultConfig` | name, owner, curator, sentinel, allocators, locked registry, abdicated gates, timelocks, caps, dead deposit |
+| `test_lenderConfig` | lender roles, yvBRS allowed, yvBRS queue holds only the lender |
+| `test_yearnRoleManagerEndorses` | bChad's `addNewVault` makes the Role Manager yvBRS's role manager and endorses it |
 | `test_oraclePrices` | each oracle matches the feed ratio within 1%; 1 USDC prices between 4 and 8 BRS |
-| `test_lendBorrowReportWithdraw` | deposit 400k, rebalance, borrow in all four markets, 30 days of interest, report shows profit, repay, full exit returns more than deposited |
+| `test_lendBorrowReportWithdraw` | deposit 400k (250k reaches the TESOURO market, the rest waits in yvBRS), an allocator spreads funds, borrow in all four markets, 30 days of interest, report shows profit, repay, allocator pulls funds back, full exit returns more than deposited |
 | `test_liquidation` | a healthy WETH position cannot be liquidated; after a 45% WETH price drop it can |
 | `test_config` (`LooperFork.t.sol`) | looper roles, leverage, slippage, limits, exchange governance and APR oracle |
 | `test_leverAprAndExit` (`LooperFork.t.sol`) | 500 BRS levers to about 5x, APR is above 12%, full exit returns over 95% |
+| `test_yvBRSUsesLenderOnVaultV2` (`MigrateFork.t.sol`) | on today's Base state, the migration leaves the lender as yvBRS's only strategy, and a 1,000 BRS deposit reaches the TESOURO market and comes back out |
 
 ## After deployment
 
 The script stops short of the Yearn handoff. These steps need Yearn sign-off:
 
-1. `OWNER` accepts ownership of the Morpho vault and sets the fee.
-2. yvBRS transfers its role manager to Yearn's Role Manager (`0xea3481244024E2321cc13AcAa80df1050f1fD456`).
-3. Add yvBRS to the risk score registry and list both vaults on yearn.fi and the Morpho app.
+1. SMS accepts management of the lender. `OWNER` sets fees on the Morpho vault if wanted.
+2. bChad calls `addNewVault(yvBRS, 1)` on Yearn's Role Manager (`0xea3481244024E2321cc13AcAa80df1050f1fD456`). This
+   accepts the pending role manager and endorses yvBRS in the registry, which is what makes yearn.fi show it as a Yearn
+   vault. The Role Manager only takes vaults on the latest release, so yvBRS comes from the 3.1.0 factory.
+3. Add yvBRS to the risk score registry. Request the Morpho listing from the Curator app (curator.morpho.org): open
+   the vault, click **Unlisted**, fill the description and sign with a wallet that owns the owner, curator or an
+   allocator Safe. Morpho also needs every collateral token on its token list.
 4. Monitor the price feeds. The Morpho oracle has no staleness check.
 
 ## Risks
@@ -247,7 +286,8 @@ The script stops short of the Yearn handoff. These steps need Yearn sign-off:
 ## Layout
 
 ```
-script/Deploy.s.sol        deploys markets, Morpho vault and yvBRS
+script/Deploy.s.sol        deploys markets, Morpho Vault V2, lender and yvBRS
+script/MigrateToVaultV2.s.sol  moves the live yvBRS from the V1 Morpho vault to a V2 vault and lender
 script/DeployLooper.s.sol  deploys the TESOURO looper, its swap route and APR oracle
 src/Addresses.sol          Base addresses
 src/Interfaces.sol         minimal interfaces for the calls the script makes

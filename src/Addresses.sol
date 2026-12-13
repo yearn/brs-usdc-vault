@@ -8,8 +8,12 @@ library BaseAddresses {
     address internal constant MORPHO = 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb;
     address internal constant ADAPTIVE_CURVE_IRM = 0x46415998764C29aB2a25CbeA6254146D50D22687;
     address internal constant ORACLE_FACTORY = 0x2DC205F24BCb6B311E5cdf0745B0741648Aebd3d;
-    address internal constant METAMORPHO_FACTORY = 0xFf62A7c278C62eD665133147129245053Bbf5918;
-    address internal constant YEARN_VAULT_FACTORY = 0x770D0d1Fb036483Ed4AbB6d53c1C88fb277D812F;
+    address internal constant VAULT_V2_FACTORY = 0x4501125508079A99ebBebCE205DeC9593C2b5857;
+    address internal constant MARKET_ADAPTER_FACTORY = 0x9a1B378C43BA535cDB89934230F0D3890c51C0EB;
+    address internal constant MORPHO_ADAPTER_REGISTRY = 0x5C2531Cbd2cf112Cf687da3Cd536708aDd7DB10a;
+    address internal constant YEARN_VAULT_FACTORY = 0x310aC28ACF5E514abDbFF9Ab25e21f1bfe22bcAC;
+    address internal constant YEARN_ROLE_MANAGER = 0xea3481244024E2321cc13AcAa80df1050f1fD456;
+    address internal constant YEARN_REGISTRY = 0xd40ecF29e001c76Dcc4cC0D9cd50520CE845B038;
 
     address internal constant BRL_USD = 0x0b0E64c05083FdF9ED7C5D3d8262c4216eFc9394;
 
@@ -27,6 +31,7 @@ library BaseAddresses {
     address internal constant CURVE_ROUTER = 0x4f37A9d177470499A2dD084621020b023fcffc1F;
     address internal constant UNI_ROUTER = 0x6fF5693b99212Da76ad316178A184AB56D299b43;
     address internal constant UNI_POSITION_MANAGER = 0x7C5f5A4bBd8fD63184577525326123B519429bDc;
+    address internal constant UNI_V3_ROUTER = 0x2626664c2603336E57B271c5C0b26F421741e481;
 
     address internal constant YEARN_SMS = 0x01fE3347316b2223961B20689C65eaeA71348e93;
     address internal constant YEARN_KEEPER = 0x46679Ba8ce6473a9E0867c52b5A50ff97579740E;
@@ -34,4 +39,7 @@ library BaseAddresses {
     address internal constant YEARN_CHAD = 0xbfAABa9F56A39B814281D68d2Ad949e88D06b02E;
     address internal constant YEARN_SAM = 0xFEaE2F855250c36A77b8C68dB07C4dD9711fE36F;
     address internal constant CENTRAL_APR_ORACLE = 0x1981AD9F44F2EA9aDd2dC4AD7D075c102C70aF92;
+    address internal constant YEARN_V2_ALLOCATOR_A = 0x50B75d586929Ab2F75dC15f07E1B921b7C4Ba8fA;
+    address internal constant YEARN_V2_ALLOCATOR_B = 0x75a1253432356f90611546a487b5350CEF08780D;
+    address internal constant YEARN_V2_ALLOCATOR_C = 0xfFb824d00fd6f9513259fc6e79674A0065570862;
 }

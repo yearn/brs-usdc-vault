@@ -4,3 +4,6 @@
 [submodule "lib/tokenized-looper"]
 	path = lib/tokenized-looper
 	url = https://github.com/Schlagonia/tokenized-looper
+[submodule "lib/tokenized-morpho-vaultv2-lender"]
+	path = lib/tokenized-morpho-vaultv2-lender
+	url = https://github.com/tapired/tokenized-morpho-vaultv2-lender

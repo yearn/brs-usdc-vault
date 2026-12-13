@@ -5,7 +5,17 @@ import {Test} from "forge-std/Test.sol";
 import {Deploy} from "script/Deploy.s.sol";
 import {BaseAddresses as A} from "src/Addresses.sol";
 import {
-    IERC20, IFeed, IMetaMorpho, IMorpho, IOracle, IYearnVault, MarketAllocation, MarketParams
+    IERC20,
+    IFeed,
+    ILender,
+    IMarketAdapter,
+    IMorpho,
+    IOracle,
+    IRegistry,
+    IRoleManager,
+    IVaultV2,
+    IYearnVault,
+    MarketParams
 } from "src/Interfaces.sol";
 
 contract BrsForkTest is Test {
@@ -14,18 +24,21 @@ contract BrsForkTest is Test {
     address internal constant GUARDIAN = 0xbfAABa9F56A39B814281D68d2Ad949e88D06b02E;
     uint256 internal constant DEPOSIT = 400_000e6;
     uint256 internal constant BORROW = 50_000e6;
+    uint256 internal constant MARKET_CAP = 250_000e6;
 
     IMorpho internal constant MORPHO = IMorpho(A.MORPHO);
     IERC20 internal constant BRS = IERC20(A.BRS);
 
     Deploy internal script;
-    IMetaMorpho internal mv;
+    IVaultV2 internal v2;
+    address internal adapter;
+    ILender internal lender;
     IYearnVault internal yv;
     MarketParams[] internal markets;
     address internal alice = makeAddr("alice");
 
     function setUp() public {
-        vm.createSelectFork(vm.envOr("BASE_RPC_URL", string("https://mainnet.base.org")));
+        vm.createSelectFork(vm.envOr("BASE_RPC_URL", string("https://mainnet.base.org")), 69_493_800);
         vm.setEnv("OWNER", vm.toString(OWNER));
         vm.setEnv("CURATOR", vm.toString(CURATOR));
         vm.setEnv("GUARDIAN", vm.toString(GUARDIAN));
@@ -33,18 +46,70 @@ contract BrsForkTest is Test {
 
         script = new Deploy();
         Deploy.Deployment memory d = script.run();
-        mv = IMetaMorpho(d.morphoVault);
+        v2 = IVaultV2(d.morphoVault);
+        adapter = d.adapter;
+        lender = ILender(d.lender);
         yv = IYearnVault(d.yvBRS);
         for (uint256 i; i < d.markets.length; i++) {
             markets.push(d.markets[i]);
         }
     }
 
-    function test_vaultRoles() public view {
-        assertEq(mv.pendingOwner(), OWNER);
-        assertEq(mv.curator(), CURATOR);
-        assertEq(mv.guardian(), GUARDIAN);
-        assertEq(mv.timelock(), 3 days);
+    function test_morphoVaultConfig() public view {
+        assertEq(v2.name(), "Yearn Brazil Savings");
+        assertEq(v2.symbol(), "yBRSave");
+        assertEq(v2.owner(), OWNER);
+        assertEq(v2.curator(), CURATOR);
+        assertTrue(v2.isSentinel(GUARDIAN));
+        assertTrue(v2.isAllocator(A.YEARN_V2_ALLOCATOR_A));
+        assertTrue(v2.isAllocator(A.YEARN_V2_ALLOCATOR_B));
+        assertTrue(v2.isAllocator(A.YEARN_V2_ALLOCATOR_C));
+        assertFalse(v2.isAllocator(DEFAULT_SENDER));
+        assertEq(v2.adapterRegistry(), A.MORPHO_ADAPTER_REGISTRY);
+        assertEq(v2.liquidityAdapter(), adapter);
+        assertEq(v2.maxRate(), 1e18 / uint256(365 days));
+        assertEq(v2.balanceOf(A.DEAD), 1e18);
+        assertEq(IMarketAdapter(adapter).parentVault(), address(v2));
+        assertEq(IMarketAdapter(adapter).timelock(IMarketAdapter.burnShares.selector), 3 days);
+
+        assertTrue(v2.abdicated(IVaultV2.setReceiveSharesGate.selector));
+        assertTrue(v2.abdicated(IVaultV2.setSendSharesGate.selector));
+        assertTrue(v2.abdicated(IVaultV2.setReceiveAssetsGate.selector));
+        assertTrue(v2.abdicated(IVaultV2.setAdapterRegistry.selector));
+
+        assertEq(v2.timelock(IVaultV2.addAdapter.selector), 3 days + 100);
+        assertEq(v2.timelock(IVaultV2.increaseAbsoluteCap.selector), 3 days + 100);
+        assertEq(v2.timelock(IVaultV2.increaseRelativeCap.selector), 3 days + 100);
+        assertEq(v2.timelock(IVaultV2.removeAdapter.selector), 7 days + 8);
+        assertEq(v2.timelock(IVaultV2.abdicate.selector), 7 days + 8);
+        assertEq(v2.timelock(IVaultV2.increaseTimelock.selector), 7 days + 8);
+
+        assertEq(v2.absoluteCap(keccak256(abi.encode("this", adapter))), 1_000_000e6);
+        for (uint256 i; i < markets.length; i++) {
+            assertEq(v2.absoluteCap(keccak256(abi.encode("collateralToken", markets[i].collateralToken))), MARKET_CAP);
+            assertEq(v2.absoluteCap(keccak256(abi.encode("this/marketParams", adapter, markets[i]))), MARKET_CAP);
+        }
+    }
+
+    function test_lenderConfig() public view {
+        assertEq(lender.vault(), address(v2));
+        assertEq(lender.pendingManagement(), A.YEARN_SMS);
+        assertEq(lender.keeper(), A.YEARN_KEEPER);
+        assertEq(lender.emergencyAdmin(), A.YEARN_SAM);
+        assertEq(lender.performanceFee(), 0);
+        assertEq(lender.performanceFeeRecipient(), A.YEARN_ACCOUNTANT);
+        assertTrue(lender.allowed(address(yv)));
+        address[] memory queue = yv.get_default_queue();
+        assertEq(queue.length, 1);
+        assertEq(queue[0], address(lender));
+    }
+
+    function test_yearnRoleManagerEndorses() public {
+        assertEq(yv.future_role_manager(), A.YEARN_ROLE_MANAGER);
+        vm.prank(A.YEARN_CHAD);
+        IRoleManager(A.YEARN_ROLE_MANAGER).addNewVault(address(yv), 1);
+        assertEq(yv.role_manager(), A.YEARN_ROLE_MANAGER);
+        assertTrue(IRegistry(A.YEARN_REGISTRY).isEndorsed(address(yv)));
     }
 
     function test_oraclePrices() public view {
@@ -68,8 +133,10 @@ contract BrsForkTest is Test {
         }
 
         skip(30 days);
+        vm.prank(A.YEARN_KEEPER);
+        lender.report();
         vm.prank(DEFAULT_SENDER);
-        (uint256 gain, uint256 loss) = yv.process_report(address(mv));
+        (uint256 gain, uint256 loss) = yv.process_report(address(lender));
         assertGt(gain, 0);
         assertEq(loss, 0);
 
@@ -82,6 +149,12 @@ contract BrsForkTest is Test {
             MORPHO.repay(markets[i], 0, shares, b, "");
             vm.stopPrank();
         }
+
+        vm.startPrank(A.YEARN_V2_ALLOCATOR_A);
+        for (uint256 i = 1; i < markets.length; i++) {
+            v2.deallocate(adapter, abi.encode(markets[i]), v2.allocation(_marketCapId(i)));
+        }
+        vm.stopPrank();
 
         skip(7 days);
         uint256 yvShares = yv.maxRedeem(alice);
@@ -124,12 +197,19 @@ contract BrsForkTest is Test {
         yv.deposit(DEPOSIT, alice);
         vm.stopPrank();
 
-        MarketAllocation[] memory allocs = new MarketAllocation[](markets.length);
-        for (uint256 i; i < markets.length; i++) {
-            allocs[i] = MarketAllocation(markets[i], i == markets.length - 1 ? type(uint256).max : DEPOSIT / 4);
+        assertApproxEqAbs(lender.totalAssets(), MARKET_CAP - 1e6, 1e6);
+        assertEq(v2.allocation(_marketCapId(0)), lender.totalAssets() + 1e6);
+
+        vm.startPrank(A.YEARN_V2_ALLOCATOR_A);
+        v2.deallocate(adapter, abi.encode(markets[0]), 3 * BORROW);
+        for (uint256 i = 1; i < markets.length; i++) {
+            v2.allocate(adapter, abi.encode(markets[i]), BORROW);
         }
-        vm.prank(CURATOR);
-        mv.reallocate(allocs);
+        vm.stopPrank();
+    }
+
+    function _marketCapId(uint256 i) internal view returns (bytes32) {
+        return keccak256(abi.encode("this/marketParams", adapter, markets[i]));
     }
 
     function _borrow(uint256 i, address b) internal {

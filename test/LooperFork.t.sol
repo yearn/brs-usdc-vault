@@ -24,9 +24,9 @@ contract LooperForkTest is Test {
     IERC20 internal constant BRS = IERC20(A.BRS);
 
     function setUp() public {
-        vm.createSelectFork(vm.envOr("BASE_RPC_URL", string("https://mainnet.base.org")));
+        vm.createSelectFork(vm.envOr("BASE_RPC_URL", string("https://mainnet.base.org")), 69_493_800);
         vm.setEnv("OWNER", vm.toString(A.YEARN_SAM));
-        vm.setEnv("CURATOR", vm.toString(A.YEARN_SMS));
+        vm.setEnv("CURATOR", vm.toString(address(0x90D0f26025571295D18a6c041E47450B81886B51)));
         vm.setEnv("GUARDIAN", vm.toString(A.YEARN_CHAD));
         deal(A.BRS, DEFAULT_SENDER, 5e6);
 
@@ -88,7 +88,7 @@ contract LooperForkTest is Test {
         uint256 apr = ICentralAprOracle(A.CENTRAL_APR_ORACLE).getStrategyApr(d.strategy, 0);
         assertGt(apr, 0.12e18);
 
-        skip(1 days);
+        skip(6 hours);
         vm.startPrank(A.YEARN_SMS);
         uint256 out = s.redeem(s.maxRedeem(A.YEARN_SMS), A.YEARN_SMS, A.YEARN_SMS);
         vm.stopPrank();
