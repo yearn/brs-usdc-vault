@@ -270,6 +270,31 @@ The script stops short of the Yearn handoff. These steps need Yearn sign-off:
    allocator Safe. Morpho also needs every collateral token on its token list.
 4. Monitor the price feeds. The Morpho oracle has no staleness check.
 
+## Reward auction poster
+
+Strategies sell reward tokens through Yearn Dutch auctions (`AuctionFactory` 1.0.5,
+`0x55B3830B4D85e6868c73f00A2e857e9AdbF89568`). Yearn's bot that posts auction lots to CoW Swap covers Ethereum,
+Gnosis and Arbitrum only, so `bot/` does it on Base. Each run, for every enabled token with a live lot, it:
+
+1. reads `available` and the auction's current `getAmountNeeded`, and skips the lot while an open CoW order exists
+2. asks CoW for a quote and waits while the auction price is still above it
+3. builds a sell order at the quote minus `SLIPPAGE_BPS` (never below the auction price), valid for `ORDER_TTL`
+   seconds or until the auction ends
+4. checks `isValidSignature` on the auction, then posts the order with the abi-encoded order as its EIP-1271
+   signature
+
+It holds no keys: the auction contract is the order owner and approves CoW's vault relayer when a token is enabled.
+
+```shell
+cd bot && pnpm install
+AUCTIONS=0x...,0x... RPC_URL=$BASE_RPC_URL node src/poster.ts
+DRY_RUN=1 AUCTIONS=0x... node src/poster.ts
+BASE_RPC_URL=... pnpm test
+```
+
+The tests fork Base with anvil, create an auction for 50 AERO into BRS, and check that the order the bot builds
+passes the auction's `isValidSignature`, and that the bot waits while the auction price is above the CoW quote.
+
 ## Risks
 
 - **Issuer control.** Nora's 3/5 Safe can freeze any address, including Morpho Blue, claw back frozen balances and
@@ -295,4 +320,5 @@ src/LooperAprOracle.sol    looper APR oracle
 test/BrsFork.t.sol         fork tests for markets and vaults
 test/LooperFork.t.sol      fork tests for the looper
 lib/tokenized-looper       MorphoLooper and exchanges (Schlagonia/tokenized-looper)
+bot/src/poster.ts          posts Yearn auction lots on Base to CoW Swap
 ```

@@ -1,0 +1,41 @@
+name: cow auction poster
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate orders without posting them
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency: cow-auction-poster
+
+jobs:
+  post:
+    if: vars.AUCTIONS != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: bot/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: node src/poster.ts
+        env:
+          AUCTIONS: ${{ vars.AUCTIONS }}
+          RPC_URL: ${{ secrets.BASE_RPC_URL }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
